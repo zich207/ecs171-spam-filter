@@ -1,4 +1,4 @@
-"""Fit models and choose policies on development data before scoring the test set."""
+"""Train classifiers, choose cutoffs, and evaluate them on held-out email."""
 from __future__ import annotations
 import argparse
 import json
@@ -92,7 +92,7 @@ def main():
     frozen = {"seed": args.seed, "cost_ratios": ratios, "primary_cost_ratio": 10, "cv_metric": "average_precision", "selection": selection, "thresholds": policies, "validation_metrics": validation_metrics, "chosen_model": chosen}
     (out/"frozen_selection.json").write_text(json.dumps(frozen, indent=2))
     validation_predictions.to_csv(out/"validation_predictions.csv", index=False)
-    # All choices above precede the first test prediction below.
+    # Score the test rows with the saved settings and cutoffs.
     rows, predictions = [], pd.DataFrame({"raw_row_id": clean.raw_row_id.iloc[test].to_numpy(), "label": y[test]})
     for name, model in models.items():
         p = model.predict_proba(X[test])[:, 1]
@@ -107,7 +107,7 @@ def main():
     interval = paired_cost_interval(y[test], predictions[chosen], policies[chosen]["10"], .5, seed=args.seed)
     (out/"paired_bootstrap.json").write_text(json.dumps(interval, indent=2))
     ablations = []
-    # Use the same training CV procedure and a separate validation threshold for each subset.
+    # Tune each feature set and choose its own validation cutoff.
     for label, columns in [("Words only", list(range(48))), ("Words and punctuation", list(range(54))), ("All features", list(range(57)))]:
         model, grid = specifications["Logistic regression"]
         search = GridSearchCV(model, grid, scoring="average_precision", cv=cv, n_jobs=2)
@@ -115,7 +115,7 @@ def main():
         threshold = select_threshold(y[val], search.predict_proba(X[val][:, columns])[:, 1], 10)
         ablations.append({"features": label, "n_features": len(columns), "C": search.best_params_["model__C"], **evaluate(y[test], search.predict_proba(X[test][:, columns])[:, 1], threshold, 10)})
     pd.DataFrame(ablations).to_csv(out/"feature_ablation.csv", index=False)
-    # Validation-only importance keeps test data out of interpretation decisions.
+    # Measure feature importance on the validation split.
     importance = permutation_importance(models[chosen], X[val], y[val], scoring="average_precision", n_repeats=8, random_state=args.seed, n_jobs=2)
     pd.DataFrame({"feature": FEATURES, "mean_ap_drop": importance.importances_mean, "std_ap_drop": importance.importances_std}).sort_values("mean_ap_drop", ascending=False).to_csv(out/"permutation_importance.csv", index=False)
     joblib.dump({"models": models, "selection": frozen, "features": FEATURES}, out/"models.joblib")
@@ -129,7 +129,7 @@ def main():
     examples.append({"name": "Near the decision threshold", "label": int(y[test[borderline]]), "raw_row_id": int(clean.raw_row_id.iloc[test[borderline]]), "features": X[test[borderline]].tolist()})
     bundle = {"chosen_model": chosen, "features": FEATURES, "thresholds": policies, "models": {name: export_model(model) for name, model in models.items()}, "examples": examples}
     (out/"browser_models.json").write_text(json.dumps(bundle, separators=(",", ":")))
-    # Predictions on all models form an independent Python/JS parity fixture.
+    # Save Python scores for comparison with the browser.
     fixture = {"X": X[test[:50]].tolist(), "expected": {name: model.predict_proba(X[test[:50]])[:, 1].tolist() for name, model in models.items()}}
     (out/"inference_parity.json").write_text(json.dumps(fixture))
     environment = {name: importlib.metadata.version(name) for name in ["numpy", "pandas", "scipy", "scikit-learn", "joblib", "matplotlib"]}

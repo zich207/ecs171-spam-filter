@@ -1,4 +1,4 @@
-"""Summarize training data and run focused follow-up analyses of the fitted policies."""
+"""Summarize the training set and compare held-out losses and feature sets."""
 
 from __future__ import annotations
 
