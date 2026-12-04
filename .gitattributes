@@ -1,0 +1,2 @@
+# Preserve the byte-for-byte UCI release used by the data checksum.
+data/raw/spambase.* -text -whitespace
