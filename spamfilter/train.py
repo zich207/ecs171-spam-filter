@@ -22,6 +22,7 @@ from sklearn.inspection import permutation_importance
 
 from .data import ROOT, FEATURES, load_clean, split_data
 from .metrics import evaluate, paired_cost_interval, select_threshold
+from .export import export_model
 
 
 def continuous(estimator):
@@ -118,6 +119,19 @@ def main():
     importance = permutation_importance(models[chosen], X[val], y[val], scoring="average_precision", n_repeats=8, random_state=args.seed, n_jobs=2)
     pd.DataFrame({"feature": FEATURES, "mean_ap_drop": importance.importances_mean, "std_ap_drop": importance.importances_std}).sort_values("mean_ap_drop", ascending=False).to_csv(out/"permutation_importance.csv", index=False)
     joblib.dump({"models": models, "selection": frozen, "features": FEATURES}, out/"models.joblib")
+    examples = []
+    pchosen = predictions[chosen].to_numpy()
+    for label, target in [("Legitimate email", 0), ("Spam email", 1)]:
+        candidates = np.flatnonzero(y[test] == target)
+        pick = candidates[np.argmin(np.abs(pchosen[candidates] - (.05 if target == 0 else .95)))]
+        examples.append({"name": label, "label": target, "raw_row_id": int(clean.raw_row_id.iloc[test[pick]]), "features": X[test[pick]].tolist()})
+    borderline = int(np.argmin(np.abs(pchosen - policies[chosen]["10"])))
+    examples.append({"name": "Near the decision threshold", "label": int(y[test[borderline]]), "raw_row_id": int(clean.raw_row_id.iloc[test[borderline]]), "features": X[test[borderline]].tolist()})
+    bundle = {"chosen_model": chosen, "features": FEATURES, "thresholds": policies, "models": {name: export_model(model) for name, model in models.items()}, "examples": examples}
+    (out/"browser_models.json").write_text(json.dumps(bundle, separators=(",", ":")))
+    # Predictions on all models form an independent Python/JS parity fixture.
+    fixture = {"X": X[test[:50]].tolist(), "expected": {name: model.predict_proba(X[test[:50]])[:, 1].tolist() for name, model in models.items()}}
+    (out/"inference_parity.json").write_text(json.dumps(fixture))
     environment = {name: importlib.metadata.version(name) for name in ["numpy", "pandas", "scipy", "scikit-learn", "joblib", "matplotlib"]}
     environment.update({"python": platform.python_version(), "elapsed_seconds": round(time.perf_counter()-started, 2)})
     (out/"environment.json").write_text(json.dumps(environment, indent=2))
