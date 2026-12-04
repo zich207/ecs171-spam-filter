@@ -1,4 +1,4 @@
-"""Metrics and policy selection with no access to the final test labels."""
+"""Weighted decision loss, cutoff selection, and evaluation metrics."""
 import numpy as np
 from sklearn.metrics import accuracy_score, average_precision_score, brier_score_loss, confusion_matrix, f1_score, log_loss, precision_score, recall_score, roc_auc_score
 

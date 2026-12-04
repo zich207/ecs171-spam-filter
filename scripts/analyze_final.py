@@ -92,8 +92,9 @@ def main():
     clean, _ = load_clean()
     splits = split_data(clean, seed)
     predictions = pd.read_csv(results / "test_predictions.csv", float_precision="round_trip")
-    if not np.array_equal(predictions.raw_row_id, clean.iloc[splits["test"]].raw_row_id):
-        raise ValueError("Stored test rows do not match this split")
+    test_rows = clean.iloc[splits["test"]]
+    if not np.array_equal(predictions[["raw_row_id", "label"]], test_rows[["raw_row_id", "spam"]]):
+        raise ValueError("Stored test row IDs or labels differ from the data split")
     training_summary(clean.iloc[splits["train"]]).to_csv(results / "training_eda.csv", index=False)
     comparisons = compare_policies(predictions, selection, seed)
     (results / "paired_comparisons.json").write_text(json.dumps(comparisons, indent=2) + "\n")
